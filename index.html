@@ -3,150 +3,133 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>層級導覽選單</title>
+    <title>自定義多層級選單</title>
     <style>
-        body, html {
-            margin: 0;
-            padding: 0;
-            height: 100%;
-            width: 100%;
-            overflow: hidden;
-            font-family: "Microsoft JhengHei", sans-serif;
-        }
+        body, html { margin: 0; padding: 0; height: 100%; width: 100%; font-family: "Microsoft JhengHei", sans-serif; background: #f0f0f0; }
+        
+        /* 設定頁面樣式 */
+        #setup-page { display: flex; flex-direction: column; padding: 20px; height: 100vh; box-sizing: border-box; }
+        textarea { flex-grow: 1; font-size: 18px; padding: 10px; margin-bottom: 20px; border: 2px solid #ccc; border-radius: 8px; }
+        #start-btn { padding: 20px; font-size: 24px; background: #007bff; color: white; border: none; border-radius: 8px; cursor: pointer; }
 
-        #menu-container {
-            display: grid;
-            width: 100vw;
-            height: 100vh;
-            background-color: black; /* 隔線顏色 */
-            gap: 2px; /* 隔線粗細 */
-        }
+        /* 選單頁面樣式 */
+        #menu-page { display: none; height: 100vh; width: 100vw; }
+        #menu-container { display: grid; width: 100vw; height: 100vh; background-color: black; gap: 2px; }
+        .menu-item { background-color: white; display: flex; align-items: center; justify-content: center; font-size: 8vw; font-weight: bold; cursor: pointer; text-align: center; padding: 20px; }
+        .menu-item:active { background-color: #e0e0e0; }
+        .empty-item { background-color: white; }
 
-        .menu-item {
-            background-color: white;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 8vw; /* 大字體 */
-            font-weight: bold;
-            cursor: pointer;
-            user-select: none;
-            text-align: center;
-            padding: 20px;
-        }
-
-        .menu-item:active {
-            background-color: #e0e0e0;
-        }
-
-        .empty-item {
-            background-color: white;
-        }
-
-        #back-btn {
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            padding: 10px 20px;
-            font-size: 24px;
-            background: #333;
-            color: white;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            opacity: 0.7;
-        }
+        /* 控制按鈕 */
+        .controls { position: fixed; bottom: 20px; right: 20px; display: flex; gap: 10px; }
+        .control-btn { padding: 15px 25px; font-size: 20px; background: rgba(0,0,0,0.6); color: white; border: none; border-radius: 5px; cursor: pointer; }
     </style>
 </head>
 <body>
 
-<div id="menu-container"></div>
-<button id="back-btn" onclick="goBack()">回上一層</button>
+<div id="setup-page">
+    <h2 style="margin-top:0;">請輸入選單資料結構 (使用縮排區分層級)</h2>
+    <textarea id="data-input" placeholder="身體&#10;  癢&#10;  痛&#10;娛樂&#10;  電視&#10;    三立&#10;    民視&#10;照顧&#10;  抽痰"></textarea>
+    <button id="start-btn" onclick="startApp()">生成選單並開始</button>
+</div>
+
+<div id="menu-page">
+    <div id="menu-container"></div>
+    <div class="controls">
+        <button class="control-btn" onclick="goBack()">上一層</button>
+        <button class="control-btn" onclick="resetApp()" style="background: #844;">重新設定</button>
+    </div>
+</div>
 
 <script>
-    // 1. 定義樹狀資料結構
-    const treeData = {
-        "身體": {
-            "癢": null,
-            "痛": null,
-            "冷": null,
-            "熱": null,
-            "暈": null
-        },
-        "娛樂": {
-            "音樂": null,
-            "電視": {
-                "三立": null,
-                "民視": null
-            }
-        },
-        "照顧": {
-            "抽痰": null,
-            "翻身": null,
-            "清尿布": null,
-            "想洗澡": null
-        }
-    };
-
-    let currentLevel = treeData;
+    let treeData = {};
+    let currentLevel = {};
     let history = [];
 
-    const container = document.getElementById('menu-container');
+    // 預設資料
+    const defaultText = `身體\n  癢\n  痛\n  冷\n  熱\n  暈\n娛樂\n  音樂\n  電視\n    三立\n    民視\n照顧\n  抽痰\n  翻身\n  清尿布\n  想洗澡`;
+    document.getElementById('data-input').value = defaultText;
 
-    // 2. 語音功能
-    function speak(text) {
-        const synth = window.speechSynthesis;
-        const utterThis = new SpeechSynthesisUtterance(text);
-        utterThis.lang = 'zh-TW';
-        synth.speak(utterThis);
+    // 解析縮排文字為樹狀結構
+    function parseTextToTree(text) {
+        const lines = text.split('\n').filter(line => line.trim() !== '');
+        const root = {};
+        const stack = [{ indent: -1, obj: root }];
+
+        lines.forEach(line => {
+            const indent = line.search(/\S/);
+            const content = line.trim();
+            const newNode = {};
+            
+            while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
+                stack.pop();
+            }
+
+            stack[stack.length - 1].obj[content] = newNode;
+            stack.push({ indent: indent, obj: newNode });
+        });
+        
+        // 將空物件轉為 null (表示葉子節點)
+        function clean(obj) {
+            for (let key in obj) {
+                if (Object.keys(obj[key]).length === 0) obj[key] = null;
+                else clean(obj[key]);
+            }
+        }
+        clean(root);
+        return root;
     }
 
-    // 3. 渲染選單
+    function speak(text) {
+        const synth = window.speechSynthesis;
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'zh-TW';
+        synth.speak(utter);
+    }
+
     function renderMenu(data) {
+        const container = document.getElementById('menu-container');
         container.innerHTML = '';
         const keys = Object.keys(data);
         const count = keys.length;
 
-        // 計算 Grid 欄數與列數 (盡量接近正方形)
-        const cols = Math.ceil(Math.sqrt(count));
-        const rows = Math.ceil(count / cols);
+        const cols = Math.ceil(Math.sqrt(count)) || 1;
+        const rows = Math.ceil(count / cols) || 1;
 
         container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
         container.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
 
-        // 建立按鈕
         keys.forEach(key => {
             const div = document.createElement('div');
             div.className = 'menu-item';
             div.innerText = key;
-            div.onclick = () => handleSelect(key, data[key]);
+            div.onclick = () => {
+                speak(key);
+                if (data[key] && typeof data[key] === 'object') {
+                    history.push(currentLevel);
+                    currentLevel = data[key];
+                    renderMenu(currentLevel);
+                }
+            };
             container.appendChild(div);
         });
 
-        // 填補空白格子使隔線完整
         const totalCells = cols * rows;
         for (let i = count; i < totalCells; i++) {
             const empty = document.createElement('div');
             empty.className = 'empty-item';
             container.appendChild(empty);
         }
-
-        // 控制返回按鈕顯示
-        document.getElementById('back-btn').style.display = history.length > 0 ? 'block' : 'none';
     }
 
-    // 4. 處理點擊邏輯
-    function handleSelect(key, subData) {
-        speak(key);
-
-        if (subData !== null && typeof subData === 'object') {
-            history.push(currentLevel);
-            currentLevel = subData;
-            renderMenu(currentLevel);
-        } else {
-            console.log("執行最後動作: " + key);
-            // 這裡可以加入震動或其他反饋
-        }
+    function startApp() {
+        const text = document.getElementById('data-input').value;
+        treeData = parseTextToTree(text);
+        currentLevel = treeData;
+        history = [];
+        
+        document.getElementById('setup-page').style.display = 'none';
+        document.getElementById('menu-page').style.display = 'block';
+        renderMenu(currentLevel);
     }
 
     function goBack() {
@@ -156,9 +139,10 @@
         }
     }
 
-    // 初始化啟動
-    renderMenu(treeData);
+    function resetApp() {
+        document.getElementById('setup-page').style.display = 'flex';
+        document.getElementById('menu-page').style.display = 'none';
+    }
 </script>
-
 </body>
 </html>
